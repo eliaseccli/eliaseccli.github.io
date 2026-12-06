@@ -5,6 +5,7 @@ import { R_E, MU, D2R } from "./earth.js?v=e1";
 import { timelineFromLL2 } from "./ascent.js?v=as1";
 import { DAY, clamp, lerp, smooth, wrapLon, parseMission, nominalOrbit, buildTrajectory, handover } from "./mission.js?v=ms1";
 import { normalizeTLE, parse3LE, preFromTLE, ommToTLE, pickTrackedObject } from "./tle.js?v=tl1";
+import { trackPoints, trackNeedsRebuild } from "./track.js?v=tk1";
 
 /* ============================================================
    SpaceX · flight globe
@@ -523,33 +524,35 @@ const { uSun } = addEarth(renderer, scene);
 
 // ground track: one line, alpha computed per vertex from its mission time
 const LIFT = 1.0025;
-const uTrack = { now: { value: 0 }, trail: { value: 1e9 }, lead: { value: 1e9 }, started: { value: 0 } };
+const uTrack = {
+  now: { value: 0 }, trail: { value: 1e9 }, lead: { value: 1e9 }, started: { value: 0 },
+  leadA0: { value: 0.17 }, leadA1: { value: 0 }, leadHold: { value: 0.5 }
+};
 const trackMat = new THREE.ShaderMaterial({
   uniforms: uTrack, transparent: true, depthWrite: false,
   vertexShader: `attribute float tt; varying float vT; void main(){ vT = tt; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform float now; uniform float trail; uniform float lead; uniform float started; varying float vT;
+  fragmentShader: `uniform float now; uniform float trail; uniform float lead; uniform float started;
+    uniform float leadA0; uniform float leadA1; uniform float leadHold; varying float vT;
     void main(){
       float d = now - vT; float a;
       if (d >= 0.0) a = started * 0.95 * (1.0 - smoothstep(trail * 0.55, trail, d));
-      else a = 0.17 * (1.0 - smoothstep(lead * 0.5, lead, -d));
+      else if (leadHold > 0.0) a = leadA0 * (1.0 - smoothstep(lead * leadHold, lead, -d));
+      else a = mix(leadA0, leadA1, clamp(-d / max(lead, 1e-4), 0.0, 1.0));
       if (a < 0.003) discard;
       gl_FragColor = vec4(1.0, 1.0, 1.0, a);
     }`
 });
-let trackLine = null, trackCount = 0;
-function buildTrack(traj) {
+let trackLine = null, trackCount = 0, trackHave = null;
+function buildTrack(traj, tNow = 0, starlinkLike = false) {
   if (trackLine) { scene.remove(trackLine); trackLine.geometry.dispose(); }
-  const step = Math.max(1, Math.round(traj.N / 8000));
-  const pts = [];
-  for (let k = 0; k < traj.N; k += step) pts.push(k);
-  if (pts[pts.length - 1] !== traj.N - 1) pts.push(traj.N - 1);
+  const { pts, span } = trackPoints(traj, tNow, starlinkLike);
   trackCount = pts.length;
   const pos = new Float32Array(trackCount * 3), tt = new Float32Array(trackCount);
   const v = new THREE.Vector3();
-  pts.forEach((k, j) => {
-    ll2v(traj.lat[k], traj.lon[k], LIFT + traj.alt[k] / R_E * 0.6, v);
+  pts.forEach((p, j) => {
+    ll2v(p.lat, p.lon, LIFT + p.alt / R_E * 0.6, v);
     pos.set([v.x, v.y, v.z], j * 3);
-    tt[j] = Math.min(k * traj.DT, traj.tEnd);
+    tt[j] = p.t;
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -558,9 +561,15 @@ function buildTrack(traj) {
   trackLine.renderOrder = 2;
   trackLine.frustumCulled = false;
   scene.add(trackLine);
-  const long = traj.kind === "orbit" && traj.tEnd > traj.period * 1.6;
-  uTrack.trail.value = long ? traj.period * 0.85 : 1e9;
-  uTrack.lead.value = long ? traj.period * 0.45 : 1e9;
+  uTrack.trail.value = span.trail;
+  uTrack.lead.value = span.lead;
+  uTrack.leadA0.value = span.leadA0;
+  uTrack.leadA1.value = span.leadA1;
+  uTrack.leadHold.value = span.leadHold;
+  trackHave = { traj, from: span.geomFrom, until: span.geomUntil };
+}
+function ensureTrack(traj, tNow, starlinkLike) {
+  if (trackNeedsRebuild(trackHave, traj, tNow, starlinkLike)) buildTrack(traj, tNow, starlinkLike);
 }
 
 // pad marker (small cross)
@@ -1309,7 +1318,7 @@ function showPick(p, tParam, keepTime) {
   const traj = buildTrajectory(m, p.ct, p.timeline);
   ({ source: traj.source, detail: traj.sourceDetail } = sourceOf(m, p.ct, traj));
   S.traj = keepTime && S.traj ? handover(S.traj, traj) : traj;
-  buildTrack(S.traj); buildTicks();
+  buildTrack(S.traj, Math.max(0, S.t), m.starlinkLike); buildTicks();
   ll2v(m.lat, m.lon, 1.0008, padDot.position); padDot.lookAt(padDot.position.clone().multiplyScalar(2));
   window.__spacex = window.__starship = () => ({
     which: S.pick.which, autoPick: S.autoPick, launch: m.raw.name, rocket: m.rocket, vehicle: m.vehicle, art: el.vehicle.getAttribute("href"), net: m.net.toISOString(),
@@ -1472,6 +1481,7 @@ function frame(now) {
   uSun.value.copy(sunDir(simDate));
 
   const vNow = ll2v(s.lat, s.lon, LIFT + s.alt / R_E * 0.6, tmpV);
+  ensureTrack(tr, tc, m.starlinkLike);
   uTrack.now.value = tc; uTrack.started.value = S.t > 0 ? 1 : 0;
 
   // render main
