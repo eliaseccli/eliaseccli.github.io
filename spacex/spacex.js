@@ -5,7 +5,7 @@ import { R_E, MU, D2R } from "./earth.js?v=e1";
 import { timelineFromLL2 } from "./ascent.js?v=as1";
 import { DAY, clamp, lerp, smooth, wrapLon, parseMission, nominalOrbit, buildTrajectory, handover } from "./mission.js?v=ms1";
 import { normalizeTLE, parse3LE, preFromTLE, ommToTLE, pickTrackedObject } from "./tle.js?v=tl1";
-import { trackPoints, trackNeedsRebuild } from "./track.js?v=tk1";
+import { trackPoints, trackNeedsRebuild } from "./track.js?v=tk2";
 
 /* ============================================================
    SpaceX · flight globe
@@ -543,9 +543,9 @@ const trackMat = new THREE.ShaderMaterial({
     }`
 });
 let trackLine = null, trackCount = 0, trackHave = null;
-function buildTrack(traj, tNow = 0, starlinkLike = false) {
+function buildTrack(traj, tNow = 0) {
   if (trackLine) { scene.remove(trackLine); trackLine.geometry.dispose(); }
-  const { pts, span } = trackPoints(traj, tNow, starlinkLike);
+  const { pts, span } = trackPoints(traj, tNow);
   trackCount = pts.length;
   const pos = new Float32Array(trackCount * 3), tt = new Float32Array(trackCount);
   const v = new THREE.Vector3();
@@ -568,8 +568,8 @@ function buildTrack(traj, tNow = 0, starlinkLike = false) {
   uTrack.leadHold.value = span.leadHold;
   trackHave = { traj, from: span.geomFrom, until: span.geomUntil };
 }
-function ensureTrack(traj, tNow, starlinkLike) {
-  if (trackNeedsRebuild(trackHave, traj, tNow, starlinkLike)) buildTrack(traj, tNow, starlinkLike);
+function ensureTrack(traj, tNow) {
+  if (trackNeedsRebuild(trackHave, traj, tNow)) buildTrack(traj, tNow);
 }
 
 // pad marker (small cross)
@@ -1318,7 +1318,7 @@ function showPick(p, tParam, keepTime) {
   const traj = buildTrajectory(m, p.ct, p.timeline);
   ({ source: traj.source, detail: traj.sourceDetail } = sourceOf(m, p.ct, traj));
   S.traj = keepTime && S.traj ? handover(S.traj, traj) : traj;
-  buildTrack(S.traj, Math.max(0, S.t), m.starlinkLike); buildTicks();
+  buildTrack(S.traj, Math.max(0, S.t)); buildTicks();
   ll2v(m.lat, m.lon, 1.0008, padDot.position); padDot.lookAt(padDot.position.clone().multiplyScalar(2));
   window.__spacex = window.__starship = () => ({
     which: S.pick.which, autoPick: S.autoPick, launch: m.raw.name, rocket: m.rocket, vehicle: m.vehicle, art: el.vehicle.getAttribute("href"), net: m.net.toISOString(),
@@ -1481,7 +1481,7 @@ function frame(now) {
   uSun.value.copy(sunDir(simDate));
 
   const vNow = ll2v(s.lat, s.lon, LIFT + s.alt / R_E * 0.6, tmpV);
-  ensureTrack(tr, tc, m.starlinkLike);
+  ensureTrack(tr, tc);
   uTrack.now.value = tc; uTrack.started.value = S.t > 0 ? 1 : 0;
 
   // render main

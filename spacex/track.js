@@ -1,44 +1,40 @@
 /* Ground-track window and fade: trail/lead in mission seconds, plus how far
    to sample past the trajectory arrays. No DOM / three.js (node tests). */
 
-export const STARLINK_LEAD_ORBITS = 1.75;
-export const STARLINK_LEAD_END_FRAC = 0.37; // far-end alpha as a fraction of the start
-export const STARLINK_FUTURE_A0 = 0.95;     // matches the trail at the vehicle
-export const DEFAULT_LEAD_ORBITS = 0.45;
+export const LEAD_ORBITS = 1.75;
+export const LEAD_END_FRAC = 0.37; // far-end alpha as a fraction of the start
+export const FUTURE_A0 = 0.95;     // matches the trail at the vehicle
 export const TRAIL_ORBITS = 0.85;
 export const DEFAULT_FUTURE_A0 = 0.17;
 export const COVER_PAD_ORBITS = 0.5;        // rebuild hysteresis, not shown (shader lead is exact)
 export const MAX_TRACK_PTS = 8000;
 export const EXTRA_PTS_PER_ORBIT = 240;
 
-const LONG_ORBIT = 1.6;
-
-export function longOrbit(traj) {
-  return traj.kind === "orbit" && traj.tEnd > traj.period * LONG_ORBIT;
+export function closedOrbit(traj) {
+  return !!traj && traj.kind === "orbit" && Number.isFinite(traj.period) && traj.period > 0;
 }
 
-export function trackStyle(traj, starlinkLike) {
-  const long = longOrbit(traj);
-  const star = !!(starlinkLike && traj.kind === "orbit");
-  const trail = long ? traj.period * TRAIL_ORBITS : 1e9;
-  const lead = star ? traj.period * STARLINK_LEAD_ORBITS : long ? traj.period * DEFAULT_LEAD_ORBITS : 1e9;
+export function trackStyle(traj) {
+  if (!closedOrbit(traj)) {
+    return { trail: 1e9, lead: 1e9, leadA0: DEFAULT_FUTURE_A0, leadA1: 0, leadHold: 0.5 };
+  }
   return {
-    trail, lead, star,
-    leadA0: star ? STARLINK_FUTURE_A0 : DEFAULT_FUTURE_A0,
-    leadA1: star ? STARLINK_FUTURE_A0 * STARLINK_LEAD_END_FRAC : 0,
-    leadHold: star ? 0 : 0.5
+    trail: traj.period * TRAIL_ORBITS,
+    lead: traj.period * LEAD_ORBITS,
+    leadA0: FUTURE_A0,
+    leadA1: FUTURE_A0 * LEAD_END_FRAC,
+    leadHold: 0
   };
 }
 
 // Visible window in mission seconds, plus padded geometry range (rebuild less often).
-export function trackSpan(traj, tNow, starlinkLike) {
-  const style = trackStyle(traj, starlinkLike);
+export function trackSpan(traj, tNow) {
+  const style = trackStyle(traj);
   const t = Math.max(0, +tNow || 0);
-  if (!style.star || traj.landed) {
+  if (!closedOrbit(traj) || traj.landed) {
     return { ...style, needFrom: 0, needUntil: traj.tEnd, geomFrom: 0, geomUntil: traj.tEnd, useArrays: true };
   }
-  const trail = style.trail < 1e8 ? style.trail : 0;
-  const needFrom = Math.max(0, t - trail);
+  const needFrom = Math.max(0, t - style.trail);
   const needUntil = t + style.lead;
   const pad = traj.period * COVER_PAD_ORBITS;
   const useArrays = needFrom <= traj.tEnd;
@@ -47,11 +43,9 @@ export function trackSpan(traj, tNow, starlinkLike) {
   return { ...style, needFrom, needUntil, geomFrom, geomUntil, useArrays };
 }
 
-export function futureFadeAlpha(u, starlinkLike) {
+export function futureFadeAlpha(u) {
   u = Math.min(1, Math.max(0, u));
-  if (starlinkLike) return STARLINK_FUTURE_A0 * (1 - (1 - STARLINK_LEAD_END_FRAC) * u);
-  const x = Math.min(1, Math.max(0, (u - 0.5) / 0.5));
-  return DEFAULT_FUTURE_A0 * (1 - x * x * (3 - 2 * x));
+  return FUTURE_A0 * (1 - (1 - LEAD_END_FRAC) * u);
 }
 
 function arrayPts(traj, budget) {
@@ -77,23 +71,33 @@ function samplePts(traj, t0, t1, n, includeStart) {
   return pts;
 }
 
-export function trackPoints(traj, tNow, starlinkLike) {
-  const span = trackSpan(traj, tNow, starlinkLike);
+// Points along [t0, t1]: at least EXTRA_PTS_PER_ORBIT per traj.period, and no coarser
+// than that density on a 90 min LEO (GTO is hours-long, so 240/orbit would gap at
+// perigee). Never more than `budget` (the 8000-pt cap).
+function extraSampleCount(dur, period, budget) {
+  if (!(dur > 0) || budget < 2) return 0;
+  if (!Number.isFinite(period) || !(period > 0)) return 0;
+  const nOrbit = Math.round(dur / period * EXTRA_PTS_PER_ORBIT);
+  const nTime = Math.round(dur / 5400 * EXTRA_PTS_PER_ORBIT);
+  return Math.min(budget, Math.max(2, nOrbit, nTime));
+}
+
+export function trackPoints(traj, tNow) {
+  const span = trackSpan(traj, tNow);
   if (span.useArrays && span.geomUntil <= traj.tEnd) {
     return { pts: arrayPts(traj, MAX_TRACK_PTS), span };
   }
   const extra0 = span.useArrays ? traj.tEnd : span.geomFrom;
   const extraDur = Math.max(0, span.geomUntil - extra0);
-  const extraN = extraDur > 0
-    ? Math.min(2000, Math.max(2, Math.round(extraDur / traj.period * EXTRA_PTS_PER_ORBIT)))
-    : 0;
-  const pts = span.useArrays ? arrayPts(traj, MAX_TRACK_PTS - extraN) : [];
-  if (extraN) pts.push(...samplePts(traj, extra0, span.geomUntil, extraN, !span.useArrays));
+  const fromStart = !span.useArrays;
+  const extraN = extraSampleCount(extraDur, traj.period, fromStart ? MAX_TRACK_PTS - 1 : MAX_TRACK_PTS);
+  const pts = span.useArrays ? arrayPts(traj, Math.max(2, MAX_TRACK_PTS - extraN)) : [];
+  if (extraN) pts.push(...samplePts(traj, extra0, span.geomUntil, extraN, fromStart));
   return { pts, span };
 }
 
-export function trackNeedsRebuild(have, traj, tNow, starlinkLike) {
+export function trackNeedsRebuild(have, traj, tNow) {
   if (!have || have.traj !== traj) return true;
-  const span = trackSpan(traj, tNow, starlinkLike);
+  const span = trackSpan(traj, tNow);
   return span.needFrom < have.from - 1e-6 || span.needUntil > have.until + 1e-6;
 }
