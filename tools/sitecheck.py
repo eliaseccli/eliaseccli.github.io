@@ -275,10 +275,11 @@ def check_sizes():
 
 def check_tests():
     """Repo unit tests that run offline: Starlink timeline decode (node), refresh pipeline (unittest), SpaceX launch picking,
-    ascent templates and TLE handling (node:test)."""
+    ascent templates and TLE handling, ratio chart maths (node:test)."""
     runs = [(["node", "test_decode.js"], "starlink/test_decode.js", "starlink"),
             ([sys.executable, "-m", "unittest", "discover", "-s", "refresh", "-t", ".", "-p", "test_*.py"], "starlink/refresh tests", "starlink"),
-            (["node", "--test", "test_pick_launch.js", "test_ascent.js", "test_tle.js", "test_mission.js", "test_track.js"], "spacex/test_*.js", "spacex")]
+            (["node", "--test", "test_pick_launch.js", "test_ascent.js", "test_tle.js", "test_mission.js", "test_track.js"], "spacex/test_*.js", "spacex"),
+            (["node", "--test", "test_ratio.js"], "projects/ratio/test_ratio.js", "projects/ratio")]
     for cmd, name, cwd in runs:
         try:
             r = subprocess.run(cmd, cwd=ROOT / cwd, capture_output=True, text=True, timeout=600,

@@ -74,7 +74,8 @@
     { key: "planet", title: "Pokeable planet", text: "A tiny world. Plant trees, drop meteors, poke it.", after: "lookup" },
     { key: "plop", title: "Plop", text: "Squish matching letters together. Get to a giant Z.", after: "planet" },
     { key: "muse", title: "Muse", text: "Swipe through generative art. It learns your taste.", after: "plop" },
-    { key: "solar", title: "Solar system", text: "Fly to the planets, land on them, zoom out to the edge of the universe.", after: "muse" }
+    { key: "solar", title: "Solar system", text: "Fly to the planets, land on them, zoom out to the edge of the universe.", after: "muse" },
+    { key: "ratio", title: "TSLA / SPCX", text: "TSLA to SPCX exchange ratio live chart.", after: "solar" }
   ];
   // GONE: anything that has its own place in the main menu (/nav.js, e.g. Starlink, SpaceX) is not a project
   // any more, plus a few retired cards. Matched by the card link's last path segment, so "./starlink/" goes but
