@@ -1,0 +1,5 @@
+name = "ratio"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+account_id = "58a7beeab7c22d6cd4c6b74dca28f4a0"
+workers_dev = true

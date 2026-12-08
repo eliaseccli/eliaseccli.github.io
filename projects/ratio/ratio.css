@@ -270,3 +270,163 @@ h1 {
   .chart.loading::after { animation: none; }
   .ranges button { transition: none; }
 }
+
+/* ---- KeSt mode ---- */
+.top-actions { display: flex; align-items: center; gap: 0.5rem; }
+
+.pill {
+  appearance: none;
+  padding: 0.34rem 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--glass);
+  color: var(--mute);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.pill[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(130, 180, 255, 0.28), rgba(47, 107, 255, 0.2));
+  border-color: rgba(130, 180, 255, 0.4);
+  color: #fff;
+}
+
+.glass {
+  border: 1px solid var(--edge);
+  border-radius: 1.2rem;
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(1.55);
+  -webkit-backdrop-filter: blur(22px) saturate(1.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 14px 32px rgba(0, 0, 0, 0.3);
+}
+
+.kest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+}
+
+.kest[hidden], .results[hidden], .legend[hidden], .tip-net[hidden] { display: none; }
+
+.kest-form {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr auto;
+  align-items: end;
+  gap: 0.55rem;
+}
+
+.seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.2);
+  height: 2.6rem;
+}
+
+.held-wrap { display: flex; flex-direction: column; gap: 0.25rem; }
+.seg-label { font-size: 0.7rem; color: var(--mute); padding-left: 0.2rem; }
+
+.seg button {
+  height: 100%;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mute);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.seg button[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(130, 180, 255, 0.3), rgba(47, 107, 255, 0.22));
+  color: #fff;
+}
+
+.field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.field span { font-size: 0.7rem; color: var(--mute); padding-left: 0.2rem; }
+
+.field input {
+  width: 100%;
+  height: 2.6rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.8rem;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.field input:focus { border-color: rgba(130, 180, 255, 0.6); box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.18); }
+.field input::placeholder { color: rgba(255, 255, 255, 0.25); }
+
+.clear { height: 2.6rem; }
+
+.caption { margin: 0; font-size: 0.78rem; color: var(--sky); }
+
+.results {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.results > div {
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.8rem;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.results .wide { grid-column: span 2; }
+.results dt { font-size: 0.68rem; color: var(--mute); margin-bottom: 0.15rem; }
+.results dd { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--ice); }
+.results small { font-size: 0.72rem; font-weight: 400; color: var(--mute); }
+
+.fine { margin: 0; font-size: 0.66rem; line-height: 1.35; color: rgba(255, 255, 255, 0.34); }
+
+.legend {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.8rem;
+  display: flex;
+  gap: 0.8rem;
+  font-size: 0.7rem;
+  color: var(--mute);
+  pointer-events: none;
+}
+
+.key { display: inline-flex; align-items: center; gap: 0.35rem; }
+.key::before { content: ""; width: 0.9rem; height: 2px; border-radius: 2px; }
+.key.gross::before { background: #4F86FF; }
+.key.net::before { background: repeating-linear-gradient(90deg, #F2C879 0 4px, transparent 4px 7px); }
+
+.tip-net {
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.74rem;
+  color: #F2C879;
+}
+
+@media (max-width: 640px) {
+  .kest-form { grid-template-columns: 1fr 1fr; grid-template-areas: "seg clear" "shares basis"; }
+  .held-wrap { grid-area: seg; justify-self: start; }
+  .clear { grid-area: clear; justify-self: end; }
+  .field:has([data-shares]) { grid-area: shares; }
+  .field:has([data-basis]) { grid-area: basis; }
+  .results { grid-template-columns: 1fr 1fr; }
+  .results .wide { grid-column: span 2; }
+}

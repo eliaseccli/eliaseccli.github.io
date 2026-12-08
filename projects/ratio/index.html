@@ -13,7 +13,7 @@
   <script src="/projects/unlock.js?v=2" data-gate></script>
 
   <link rel="stylesheet" href="/nav.css?v=1">
-  <link rel="stylesheet" href="./ratio.css?v=1">
+  <link rel="stylesheet" href="./ratio.css?v=3">
 </head>
 <body>
   <nav class="nav" data-nav>
@@ -25,15 +25,42 @@
   <script src="/nav.js?v=2" defer></script>
   <main class="page">
     <header class="top">
-      <h1>TSLA / SPCX</h1>
-      <span class="badge" data-badge hidden></span>
+      <h1 data-title>TSLA / SPCX</h1>
+      <div class="top-actions">
+        <button type="button" class="pill" data-kest-toggle aria-pressed="false">incl. KeSt</button>
+        <span class="badge" data-badge hidden></span>
+      </div>
     </header>
+
     <section class="hero" aria-live="off">
       <output class="ratio" data-ratio>-</output>
       <p class="change" data-change><span data-abs></span><span data-pct></span></p>
       <p class="prices" data-prices></p>
       <p class="stamp" data-stamp></p>
     </section>
+
+    <section class="glass kest" data-kest hidden aria-label="KeSt settings and results">
+      <div class="kest-form">
+        <div class="held-wrap"><span class="seg-label">I hold</span>
+        <div class="seg" role="group" aria-label="Stock you hold">
+          <button type="button" data-held="TSLA" aria-pressed="true">TSLA</button>
+          <button type="button" data-held="SPCX" aria-pressed="false">SPCX</button>
+        </div></div>
+        <label class="field"><span>Shares</span><input data-shares type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 94,98"></label>
+        <label class="field"><span>Ø cost basis € / share</span><input data-basis type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 210,50"></label>
+        <button type="button" class="pill clear" data-clear>Clear</button>
+      </div>
+      <p class="caption" data-caption></p>
+      <dl class="results" data-results hidden>
+        <div><dt>KeSt</dt><dd data-out-tax>-</dd></div>
+        <div><dt>Net proceeds</dt><dd data-out-net>-</dd></div>
+        <div class="wide"><dt data-out-target-label>Target shares</dt><dd><span data-out-net-shares>-</span> <small>vs <span data-out-gross-shares>-</span> without tax</small></dd></div>
+        <div><dt>Effective net ratio</dt><dd data-out-net-ratio>-</dd></div>
+        <div><dt>Break-even outperformance</dt><dd data-out-breakeven>-</dd></div>
+      </dl>
+      <p class="fine" data-fine>KeSt 27.5 % on the gain, converted at the EUR/USD rate of that moment. Losses are not taxed here; they can offset other gains, which isn't modelled. No fees or spread.</p>
+    </section>
+
     <div class="ranges" role="group" aria-label="Range" data-ranges>
       <button type="button" data-range="1d" aria-pressed="true">1D</button>
       <button type="button" data-range="1w" aria-pressed="false">1W</button>
@@ -44,20 +71,24 @@
       <button type="button" data-range="1y" aria-pressed="false">1Y</button>
       <button type="button" data-range="max" aria-pressed="false">Max</button>
     </div>
+
     <div class="chart" data-chart>
       <canvas data-canvas role="img" aria-label="TSLA to SPCX price ratio chart. Hover or drag to read values."></canvas>
+      <div class="legend" data-legend hidden><span class="key gross">Gross</span><span class="key net">Net of KeSt</span></div>
       <div class="tip" data-tip hidden>
         <span class="tip-stamp" data-tip-stamp></span>
         <span class="tip-row"><b data-tip-ratio></b><span data-tip-prices></span></span>
+        <span class="tip-net" data-tip-net hidden></span>
       </div>
     </div>
+
     <footer class="foot">
       <p class="status" data-status role="status"></p>
       <button type="button" class="retry" data-retry hidden>Retry</button>
       <p class="note">Yahoo Finance, regular US hours, may be delayed. Times Europe/Vienna.</p>
     </footer>
   </main>
-  <script type="module" src="./ratio.js?v=1"></script>
+  <script type="module" src="./ratio.js?v=4"></script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "82e8baa382ea494dacc72e38c42df0dc"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

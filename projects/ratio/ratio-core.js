@@ -49,7 +49,9 @@ export function niceTicks(min, max, target = 5) {
 
 /* Pixel positions for every point. 1D is time-based over the whole session so an open day fills in from the left;
    every other range is index-based, which squeezes nights and weekends out (no fake flat lines). */
-export function layout(data, range, w, h) {
+/* values: the series that set the y-scale and the main line (defaults to data.ratio).
+   others: extra series (e.g. the net-of-KeSt line) that must also fit in the y-scale. */
+export function layout(data, range, w, h, values = data.ratio, others = []) {
   const box = { x: PAD.left, y: PAD.top, w: w - PAD.left - PAD.right, h: h - PAD.top - PAD.bottom };
   const n = data.t.length;
   const timed = range === "1d" && data.session;
@@ -60,12 +62,18 @@ export function layout(data, range, w, h) {
     xs[i] = box.x + f * box.w;
   }
   let lo = Infinity, hi = -Infinity;
-  for (const r of data.ratio) { if (r < lo) lo = r; if (r > hi) hi = r; }
+  for (const series of [values, ...others]) {
+    for (const r of series) { if (r == null || !isFinite(r)) continue; if (r < lo) lo = r; if (r > hi) hi = r; }
+  }
   const pad = (hi - lo || 0.01) * 0.1;
   const yMin = lo - pad, yMax = hi + pad;
-  const ys = Float64Array.from(data.ratio, (r) => box.y + box.h * (1 - (r - yMin) / (yMax - yMin)));
-  return { box, xs, ys, yMin, yMax, timed, base: box.y + box.h };
+  const ys = yPositions(values, box, yMin, yMax);
+  const ysOthers = others.map((o) => yPositions(o, box, yMin, yMax));
+  return { box, xs, ys, ysOthers, yMin, yMax, timed, base: box.y + box.h };
 }
+
+const yPositions = (values, box, yMin, yMax) =>
+  Float64Array.from(values, (r) => (r == null ? NaN : box.y + box.h * (1 - (r - yMin) / (yMax - yMin))));
 
 export function yOf(lay, value) {
   return lay.box.y + lay.box.h * (1 - (value - lay.yMin) / (lay.yMax - lay.yMin));
