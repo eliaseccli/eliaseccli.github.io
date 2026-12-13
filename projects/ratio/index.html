@@ -13,7 +13,7 @@
   <script src="/projects/unlock.js?v=2" data-gate></script>
 
   <link rel="stylesheet" href="/nav.css?v=1">
-  <link rel="stylesheet" href="./ratio.css?v=3">
+  <link rel="stylesheet" href="./ratio.css?v=4">
 </head>
 <body>
   <nav class="nav" data-nav>
@@ -33,8 +33,10 @@
     </header>
 
     <section class="hero" aria-live="off">
+      <p class="kind">Market cap ratio</p>
       <output class="ratio" data-ratio>-</output>
       <p class="change" data-change><span data-abs></span><span data-pct></span></p>
+      <p class="caps" data-caps></p>
       <p class="prices" data-prices></p>
       <p class="stamp" data-stamp></p>
     </section>
@@ -73,11 +75,12 @@
     </div>
 
     <div class="chart" data-chart>
-      <canvas data-canvas role="img" aria-label="TSLA to SPCX price ratio chart. Hover or drag to read values."></canvas>
+      <canvas data-canvas role="img" aria-label="TSLA to SPCX market cap ratio chart. Hover or drag to read values."></canvas>
       <div class="legend" data-legend hidden><span class="key gross">Gross</span><span class="key net">Net of KeSt</span></div>
       <div class="tip" data-tip hidden>
         <span class="tip-stamp" data-tip-stamp></span>
-        <span class="tip-row"><b data-tip-ratio></b><span data-tip-prices></span></span>
+        <span class="tip-row"><b data-tip-ratio></b><span data-tip-caps></span></span>
+        <span class="tip-prices" data-tip-prices></span>
         <span class="tip-net" data-tip-net hidden></span>
       </div>
     </div>
@@ -85,10 +88,10 @@
     <footer class="foot">
       <p class="status" data-status role="status"></p>
       <button type="button" class="retry" data-retry hidden>Retry</button>
-      <p class="note">Yahoo Finance, regular US hours, may be delayed. Times Europe/Vienna.</p>
+      <p class="note">Yahoo Finance, regular US hours, may be delayed. Historical market caps use the current shares outstanding. Times Europe/Vienna.</p>
     </footer>
   </main>
-  <script type="module" src="./ratio.js?v=4"></script>
+  <script type="module" src="./ratio.js?v=5"></script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "82e8baa382ea494dacc72e38c42df0dc"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

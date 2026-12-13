@@ -1,4 +1,4 @@
-import * as C from "./ratio-core.js?v=3";
+import * as C from "./ratio-core.js?v=4";
 import * as K from "./kest.js?v=1";
 
 const API = "https://ratio.eliaseccli.workers.dev/";
@@ -13,7 +13,7 @@ const el = {
   ranges: $("[data-ranges]"), chart: $("[data-chart]"), canvas: $("[data-canvas]"), tip: $("[data-tip]"),
   tipStamp: $("[data-tip-stamp]"), tipRatio: $("[data-tip-ratio]"), tipPrices: $("[data-tip-prices]"), tipNet: $("[data-tip-net]"),
   ratio: $("[data-ratio]"), change: $("[data-change]"), abs: $("[data-abs]"), pct: $("[data-pct]"),
-  prices: $("[data-prices]"), stamp: $("[data-stamp]"), badge: $("[data-badge]"), title: $("[data-title]"),
+  prices: $("[data-prices]"), caps: $("[data-caps]"), tipCaps: $("[data-tip-caps]"), stamp: $("[data-stamp]"), badge: $("[data-badge]"), title: $("[data-title]"),
   status: $("[data-status]"), retry: $("[data-retry]"), legend: $("[data-legend]"),
   kestToggle: $("[data-kest-toggle]"), kest: $("[data-kest]"), held: [...document.querySelectorAll("[data-held]")],
   shares: $("[data-shares]"), basis: $("[data-basis]"), clear: $("[data-clear]"),
@@ -91,17 +91,19 @@ const parsedInputs = () => ({
 
 const fxAt = (data, i) => data.fx?.[i] ?? data.fxNow ?? null;
 
-/* Direction of the trade: held stock over target stock. Without KeSt mode it is always TSLA / SPCX. */
+/* Direction of the trade: held company over target company, by market cap. Without KeSt mode it is always TSLA / SPCX.
+   The KeSt net line sits on the same market-cap-ratio scale: gross market cap ratio x (net proceeds / gross proceeds). */
 function buildView() {
   const { data } = state;
   if (!data) return null;
   const inputs = parsedInputs();
   const flip = state.kestOn && inputs.held === "SPCX";
-  const gross = data.t.map((_, i) => (flip ? data.spcx[i] / data.tsla[i] : data.ratio[i]));
-  const view = { dir: flip ? "SPCX / TSLA" : "TSLA / SPCX", gross, net: null, swaps: null, inputs };
+  const caps = C.marketCaps(data);
+  const gross = data.t.map((_, i) => (flip ? caps.spcx[i] / caps.tsla[i] : caps.tsla[i] / caps.spcx[i]));
+  const view = { dir: flip ? "SPCX / TSLA" : "TSLA / SPCX", gross, caps, net: null, swaps: null, inputs };
   if (state.kestOn && inputs.shares > 0 && inputs.basis != null) {
     view.swaps = data.t.map((_, i) => K.swap(inputs, { tsla: data.tsla[i], spcx: data.spcx[i], fx: fxAt(data, i) }));
-    if (view.swaps.some(Boolean)) view.net = view.swaps.map((s) => (s ? s.netRatio : null));
+    if (view.swaps.some(Boolean)) view.net = view.swaps.map((s, i) => (s ? gross[i] * (s.net / s.proceeds) : null));
   }
   return view;
 }
@@ -231,11 +233,12 @@ function draw() {
   if (ysNet && Number.isFinite(ysNet[hover])) dot(x, ysNet[hover], NET_COLOR);
 
   el.tipStamp.textContent = C.formatStamp(data.t[hover], state.range);
-  el.tipRatio.textContent = C.formatRatio(view.gross[hover]);
+  el.tipRatio.textContent = `${C.formatRatio(view.gross[hover])}×`;
+  el.tipCaps.textContent = capsText(view.caps, hover);
   el.tipPrices.textContent = `TSLA $${C.formatPrice(data.tsla[hover])} · SPCX $${C.formatPrice(data.spcx[hover])}`;
   const s = view.swaps?.[hover];
   el.tipNet.hidden = !s;
-  if (s) el.tipNet.textContent = `Net of KeSt ${C.formatRatio(s.netRatio)} · ${K.formatShares(s.netShares)} ${target()} shares`;
+  if (s) el.tipNet.textContent = `Net of KeSt ${C.formatRatio(view.net[hover])}× · ${K.formatShares(s.netShares)} ${target()} shares`;
   el.tip.hidden = false;
   const tw = el.tip.offsetWidth, th = el.tip.offsetHeight;
   const left = Math.min(Math.max(x - tw / 2, 8), state.w - tw - 8);
@@ -250,6 +253,7 @@ function schedule() {
 /* ---------- readouts ---------- */
 
 const target = () => K.OTHER[state.inputs.held];
+const capsText = (caps, i) => `TSLA ${C.formatMarketCap(caps.tsla[i])} · SPCX ${C.formatMarketCap(caps.spcx[i])}`;
 const pct = (v) => `${v.toFixed(2).replace(".", ",")} %`;
 
 function renderReadout() {
@@ -258,11 +262,14 @@ function renderReadout() {
   const n = data.t.length;
   const i = state.hover >= 0 ? state.hover : n - 1;
 
-  let baseValue = C.baseline(data);
-  if (view.dir !== "TSLA / SPCX") baseValue = data.prevClose ? data.prevClose.spcx / data.prevClose.tsla : view.gross[0];
+  const { caps } = view;
+  const pc = data.prevClose;
+  let baseValue = pc ? (pc.tsla * caps.tslaShares) / (pc.spcx * caps.spcxShares) : view.gross[0];
+  if (view.dir !== "TSLA / SPCX") baseValue = pc ? (pc.spcx * caps.spcxShares) / (pc.tsla * caps.tslaShares) : view.gross[0];
   const ch = C.change(view.gross[i], baseValue);
   el.title.textContent = view.dir;
-  el.ratio.textContent = C.formatRatio(view.gross[i]);
+  el.ratio.textContent = `${C.formatRatio(view.gross[i])}×`;
+  el.caps.textContent = capsText(caps, i);
   el.abs.textContent = C.formatSigned(ch.abs, 4);
   el.pct.textContent = `(${C.formatSigned(ch.pct, 2)}%)`;
   el.change.className = `change ${ch.abs >= 0 ? "up" : "down"}`;

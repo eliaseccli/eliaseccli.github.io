@@ -58,3 +58,13 @@ describe("swap", () => {
 describe("formatEUR", () => {
   it("uses Austrian style", () => assert.match(formatEUR(1234.5), /1\.234,50/));
 });
+
+describe("net-of-KeSt line on the market cap scale", () => {
+  it("is the gross market cap ratio scaled by net / gross proceeds", () => {
+    const s = swap({ held: "TSLA", shares: 10, basis: 200 }, { tsla: 400, spcx: 100, fx: 1.25 });
+    const grossCapRatio = (400 * 4e9) / (100 * 1e10); // 1.6
+    const netLine = grossCapRatio * (s.net / s.proceeds);
+    close(netLine, 1.6 * 2870 / 3200);
+    close(1 - netLine / grossCapRatio, s.tax / s.proceeds);
+  });
+});

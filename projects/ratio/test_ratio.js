@@ -71,3 +71,24 @@ describe("formatting", () => {
     assert.equal(formatRatio(2.5), "2.5000");
   });
 });
+
+import { marketCaps, formatMarketCap } from "./ratio-core.js";
+
+describe("market caps", () => {
+  const data = { tsla: [400, 420], spcx: [100, 105], tslaShares: 4e9, spcxShares: 1e10 };
+  it("multiplies prices by the current share counts", () => {
+    const c = marketCaps(data);
+    assert.deepEqual(c.tsla, [1.6e12, 1.68e12]);
+    assert.deepEqual(c.spcx, [1e12, 1.05e12]);
+    assert.equal(c.known, true);
+  });
+  it("falls back to the price ratio when share counts are missing", () => {
+    const c = marketCaps({ tsla: [400], spcx: [100] });
+    assert.equal(c.tsla[0] / c.spcx[0], 4);
+    assert.equal(c.known, false);
+  });
+  it("formats trillions and billions", () => {
+    assert.equal(formatMarketCap(1.3801e12), "$1.38T");
+    assert.equal(formatMarketCap(9.65e11), "$965.0B");
+  });
+});

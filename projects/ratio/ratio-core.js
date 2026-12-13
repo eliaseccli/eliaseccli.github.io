@@ -26,6 +26,25 @@ export function formatStamp(t, range) {
   return INTRADAY.includes(range) ? `${day}, ${at(F.hm, t)}` : day;
 }
 
+/* Market caps at each point = price * current shares outstanding (all share classes). */
+export function marketCaps(data) {
+  const tslaShares = data.tslaShares > 0 ? data.tslaShares : 1;
+  const spcxShares = data.spcxShares > 0 ? data.spcxShares : 1;
+  return {
+    tsla: data.tsla.map((p) => p * tslaShares),
+    spcx: data.spcx.map((p) => p * spcxShares),
+    tslaShares, spcxShares,
+    known: data.tslaShares > 0 && data.spcxShares > 0,
+  };
+}
+
+export function formatMarketCap(v) {
+  if (!Number.isFinite(v)) return "-";
+  if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  return `$${(v / 1e6).toFixed(0)}M`;
+}
+
 /* Change shown next to the big number: against the previous close on 1D/1W, else the first point of the range. */
 export function baseline(data) {
   return data.prevClose ? data.prevClose.ratio : data.ratio[0];

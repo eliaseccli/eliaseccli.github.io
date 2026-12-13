@@ -59,6 +59,51 @@ async function fetchAll(cfg) {
   return [tsla, spcx, fx];
 }
 
+/* Shares outstanding incl. all share classes. Yahoo's quoteSummary marketCap = impliedSharesOutstanding * price
+   (SPCX has several classes, so its plain sharesOutstanding is only one class). The quarterly timeseries is the fallback. */
+async function fetchShares(symbol) {
+  const now = Math.floor(Date.now() / 1000);
+  let failure;
+  for (const host of [...YAHOO, YAHOO[0]]) {
+    try {
+      const res = await fetch(`${host}/ws/fundamentals-timeseries/v1/finance/timeseries/${symbol}?type=quarterlyOrdinarySharesNumber&period1=${now - 400 * DAY}&period2=${now}`, { headers: { "User-Agent": UA, "Accept": "application/json" } });
+      if (!res.ok) throw new Error(`${symbol} shares ${res.status}`);
+      const rows = (await res.json()).timeseries?.result?.[0]?.quarterlyOrdinarySharesNumber?.filter((r) => r?.reportedValue?.raw > 0) || [];
+      if (rows.length) return rows[rows.length - 1].reportedValue.raw;
+    } catch (e) {
+      failure = e;
+    }
+  }
+  try {
+    return await sharesFromSummary(symbol);
+  } catch (e) {
+    throw failure || e;
+  }
+}
+
+async function sharesFromSummary(symbol) {
+  const cookieRes = await fetch("https://fc.yahoo.com", { headers: { "User-Agent": UA }, redirect: "manual" });
+  const cookie = (cookieRes.headers.get("set-cookie") || "").split(";")[0];
+  const crumb = (await (await fetch(`${YAHOO[1]}/v1/test/getcrumb`, { headers: { "User-Agent": UA, Cookie: cookie } })).text()).trim();
+  const res = await fetch(`${YAHOO[1]}/v10/finance/quoteSummary/${symbol}?modules=defaultKeyStatistics&crumb=${encodeURIComponent(crumb)}`, { headers: { "User-Agent": UA, Cookie: cookie } });
+  if (!res.ok) throw new Error(`${symbol} summary ${res.status}`);
+  const k = (await res.json()).quoteSummary?.result?.[0]?.defaultKeyStatistics;
+  const shares = k?.impliedSharesOutstanding?.raw ?? k?.sharesOutstanding?.raw;
+  if (!(shares > 0)) throw new Error(`${symbol} no shares`);
+  return shares;
+}
+
+/* Shares change a few times a year: cache them for 12 h on their own. */
+async function cachedShares(ctx) {
+  const key = new Request("https://ratio.invalid/v4/shares");
+  const hit = await caches.default.match(key);
+  if (hit) return hit.json();
+  const [tsla, spcx] = await Promise.all([fetchShares("TSLA"), fetchShares("SPCX")]);
+  const shares = { tslaShares: tsla, spcxShares: spcx };
+  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(shares), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=43200" } })));
+  return shares;
+}
+
 async function fetchChart(symbol, query) {
   const params = new URLSearchParams({ includePrePost: "false" });
   for (const [k, v] of Object.entries(query)) params.set(k, typeof v === "function" ? v() : v);
@@ -114,7 +159,7 @@ export function fxAt(times, fx) {
   });
 }
 
-export function build(range, tsla, spcx, fx = null, now = Math.floor(Date.now() / 1000)) {
+export function build(range, tsla, spcx, fx = null, now = Math.floor(Date.now() / 1000), shares = null) {
   const series = align(tsla, spcx);
   const fxSeries = fxAt(series.t, fx);
   const fxNow = fx?.meta?.regularMarketPrice ?? [...fxSeries].reverse().find((v) => v != null) ?? null;
@@ -134,6 +179,11 @@ export function build(range, tsla, spcx, fx = null, now = Math.floor(Date.now() 
     ...series,
     fx: fxSeries,
     fxNow: fxNow == null ? null : round(fxNow, 5),
+    ...(shares ? {
+      ...shares,
+      tslaMarketCap: Math.round(series.tsla[series.tsla.length - 1] * shares.tslaShares),
+      spcxMarketCap: Math.round(series.spcx[series.spcx.length - 1] * shares.spcxShares),
+    } : {}),
   };
 }
 
@@ -147,13 +197,13 @@ export default {
     const cfg = RANGES[range];
     if (!cfg) return json({ error: "invalid range" }, 400, origin);
 
-    const key = new Request(`https://ratio.invalid/v3?range=${range}`);
+    const key = new Request(`https://ratio.invalid/v4?range=${range}`);
     const cache = caches.default;
     let res = await cache.match(key);
     if (!res) {
       try {
-        const [tsla, spcx, fx] = await fetchAll(cfg);
-        res = json(build(range, tsla, spcx, fx), 200, null, `public, max-age=${Math.min(cfg.ttl, 15)}, s-maxage=${cfg.ttl}`);
+        const [[tsla, spcx, fx], shares] = await Promise.all([fetchAll(cfg), cachedShares(ctx)]);
+        res = json(build(range, tsla, spcx, fx, undefined, shares), 200, null, `public, max-age=${Math.min(cfg.ttl, 15)}, s-maxage=${cfg.ttl}`);
         ctx.waitUntil(cache.put(key, res.clone()));
       } catch (e) {
         return json({ error: "upstream failure" }, 502, origin, "no-store");

@@ -430,3 +430,31 @@ h1 {
   .results { grid-template-columns: 1fr 1fr; }
   .results .wide { grid-column: span 2; }
 }
+
+.kind {
+  margin: 0 0 0.3rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+.caps {
+  margin: 0.45rem 0 0;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--ice);
+}
+
+.prices { font-size: 0.78rem; }
+
+.tip-prices { font-size: 0.72rem; color: var(--mute); }
+
+h1 { white-space: nowrap; }
+
+@media (max-width: 400px) {
+  .top { padding-left: 3rem; }
+  .top-actions { gap: 0.35rem; }
+  .pill { padding: 0.34rem 0.6rem; }
+  .badge { padding-left: 0.55rem; padding-right: 0.55rem; }
+}
