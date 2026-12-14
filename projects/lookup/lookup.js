@@ -1,5 +1,6 @@
 import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } from "./dish-mask.js?v=lookup10";
 import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from "./sky-drag.js?v=lookup11";
+import { createMotion } from "./sky-motion.js?v=lookup12";
 
 (function () {
   "use strict";
@@ -163,8 +164,8 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
     }
   }
 
-  function ringPath(el, basis, w, h) {
-    sctx.beginPath();
+  function ringPath(c, el, basis, w, h) {
+    c.beginPath();
     var first = true;
     for (var i = 0; i <= 72; i++) {
       var p = project(i * 5, el, basis, w, h);
@@ -173,10 +174,10 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
         continue;
       }
       if (first) {
-        sctx.moveTo(p.x, p.y);
+        c.moveTo(p.x, p.y);
         first = false;
       } else {
-        sctx.lineTo(p.x, p.y);
+        c.lineTo(p.x, p.y);
       }
     }
   }
@@ -399,18 +400,18 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function draw() {
-    if (!sctx) return;
-    var w = window.innerWidth;
-    var h = window.innerHeight;
-    sctx.clearRect(0, 0, w, h);
-    var basis = currentBasis();
-    var i, p, sat, r, a;
+  // Static sky (horizon, cardinal labels, Dish guides) on its own canvas. While the view is
+  // still and only the satellites move, each frame just copies it instead of re-stroking it.
+  var bg = document.createElement("canvas");
+  var bgctx = bg.getContext("2d");
+  var bgKey = "";
 
-    sctx.strokeStyle = "rgba(255,255,255,0.16)";
-    sctx.lineWidth = 1;
-    sctx.setLineDash([4, 8]);
-    sctx.beginPath();
+  function drawBackground(c, basis, w, h) {
+    var i, p;
+    c.strokeStyle = "rgba(255,255,255,0.16)";
+    c.lineWidth = 1;
+    c.setLineDash([4, 8]);
+    c.beginPath();
     var first = true;
     for (i = 0; i <= 72; i++) {
       p = project(i * 5, 0, basis, w, h);
@@ -419,25 +420,57 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
         continue;
       }
       if (first) {
-        sctx.moveTo(p.x, p.y);
+        c.moveTo(p.x, p.y);
         first = false;
-      } else sctx.lineTo(p.x, p.y);
+      } else c.lineTo(p.x, p.y);
     }
-    sctx.stroke();
-    sctx.setLineDash([]);
+    c.stroke();
+    c.setLineDash([]);
 
-    sctx.font = "600 11px SF Pro Text, system-ui, sans-serif";
-    sctx.textAlign = "center";
-    sctx.textBaseline = "middle";
+    c.font = "600 11px SF Pro Text, system-ui, sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
     var labels = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
     for (i = 0; i < labels.length; i++) {
       p = project(labels[i][1], 1.2, basis, w, h);
       if (!p) continue;
-      sctx.fillStyle = "rgba(255,255,255,0.28)";
-      sctx.fillText(labels[i][0], p.x, p.y);
+      c.fillStyle = "rgba(255,255,255,0.28)";
+      c.fillText(labels[i][0], p.x, p.y);
     }
 
-    if (dishOn) drawDishGuides(basis, w, h);
+    if (dishOn) drawDishGuides(c, basis, w, h);
+  }
+
+  function draw() {
+    if (!sctx) return;
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+    var basis = currentBasis();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var key = [w, h, dpr, camOn, dishOn, atHome].concat(
+      [basis.f, basis.right, basis.up].map(function (v) { return v.x + "," + v.y + "," + v.z; })
+    ).join("|");
+    if (bgctx && key !== bgKey) {
+      if (bg.width !== sky.width || bg.height !== sky.height) {
+        bg.width = sky.width;
+        bg.height = sky.height;
+      }
+      bgctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bgctx.clearRect(0, 0, w, h);
+      drawBackground(bgctx, basis, w, h);
+      bgKey = key;
+    }
+    sctx.clearRect(0, 0, w, h);
+    if (bgctx) {
+      sctx.save();
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.drawImage(bg, 0, 0);
+      sctx.restore();
+    } else {
+      drawBackground(sctx, basis, w, h);
+    }
+    var i, p, sat, r, a;
+
     if (dishOn) drawSats(basis, w, h, true);
     drawSats(basis, w, h, false);
 
@@ -457,25 +490,25 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
     needsDraw = false;
   }
 
-  function drawDishGuides(basis, w, h) {
-    sctx.lineWidth = 1;
+  function drawDishGuides(c, basis, w, h) {
+    c.lineWidth = 1;
 
     // 25 deg elevation ring (faint dashed)
-    sctx.strokeStyle = "rgba(255,255,255,0.10)";
-    sctx.setLineDash([2, 6]);
-    ringPath(MIN_ELEVATION, basis, w, h);
-    sctx.stroke();
-    sctx.setLineDash([]);
+    c.strokeStyle = "rgba(255,255,255,0.10)";
+    c.setLineDash([2, 6]);
+    ringPath(c, MIN_ELEVATION, basis, w, h);
+    c.stroke();
+    c.setLineDash([]);
 
     if (!atHome) return;
 
     var bins = obstructionBins();
-    sctx.fillStyle = "rgba(255,255,255,0.05)";
-    sctx.strokeStyle = "rgba(255,255,255,0.14)";
-    sctx.lineWidth = 1;
+    c.fillStyle = "rgba(255,255,255,0.05)";
+    c.strokeStyle = "rgba(255,255,255,0.14)";
+    c.lineWidth = 1;
 
     // filled closed subpaths for obstruction zones (one path, no seams)
-    sctx.beginPath();
+    c.beginPath();
     for (var b = 0; b < bins.length; b++) {
       var bin = bins[b];
       var top = bin.top;
@@ -483,19 +516,19 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
       var pbl = project(bin.az0, MIN_ELEVATION, basis, w, h);
       var pbr = project(bin.az1, MIN_ELEVATION, basis, w, h);
       if (!pbl || !pbr) continue;
-      sctx.moveTo(pbl.x, pbl.y);
-      sctx.lineTo(pbr.x, pbr.y);
+      c.moveTo(pbl.x, pbl.y);
+      c.lineTo(pbr.x, pbr.y);
       for (var k = 4; k >= 0; k--) {
         var azs = bin.az0 + (bin.az1 - bin.az0) * (k / 4);
         var pt = project(azs, top, basis, w, h);
-        if (pt) sctx.lineTo(pt.x, pt.y);
+        if (pt) c.lineTo(pt.x, pt.y);
       }
-      sctx.closePath();
+      c.closePath();
     }
-    sctx.fill();
+    c.fill();
 
     // separate stroked path: only top edges (polyline, break on null) + vertical sides where height steps
-    sctx.beginPath();
+    c.beginPath();
     for (var b = 0; b < bins.length; b++) {
       var bin = bins[b];
       var top = bin.top;
@@ -510,10 +543,10 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
         var pt = project(azs, top, basis, w, h);
         if (!pt) { firstTop = true; continue; }
         if (firstTop) {
-          sctx.moveTo(pt.x, pt.y);
+          c.moveTo(pt.x, pt.y);
           firstTop = false;
         } else {
-          sctx.lineTo(pt.x, pt.y);
+          c.lineTo(pt.x, pt.y);
         }
       }
 
@@ -522,8 +555,8 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
         var p1 = project(bin.az0, tLeft, basis, w, h);
         var p2 = project(bin.az0, top, basis, w, h);
         if (p1 && p2) {
-          sctx.moveTo(p1.x, p1.y);
-          sctx.lineTo(p2.x, p2.y);
+          c.moveTo(p1.x, p1.y);
+          c.lineTo(p2.x, p2.y);
         }
       }
 
@@ -532,12 +565,12 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
         var p3 = project(bin.az1, tRight, basis, w, h);
         var p4 = project(bin.az1, top, basis, w, h);
         if (p3 && p4) {
-          sctx.moveTo(p3.x, p3.y);
-          sctx.lineTo(p4.x, p4.y);
+          c.moveTo(p3.x, p3.y);
+          c.lineTo(p4.x, p4.y);
         }
       }
     }
-    sctx.stroke();
+    c.stroke();
   }
 
   function updateHud() {
@@ -702,12 +735,40 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
 
   var worker = null;
   var tickTimer = 0;
+  var TICK_MS = 1000;
+  // Each update carries positions for t0 and t0 + AHEAD_MS; the extra half second covers a
+  // late update before the motion has to extrapolate.
+  var AHEAD_MS = 1500;
+  var motion = createMotion({ easeMs: 400 });
+  var skyObs = "";
+  var inFlight = false;
+  var inFlightAt = 0;
+  var tickPending = false;
+
+  function obsKey() {
+    return observer.lat.toFixed(5) + "," + observer.lon.toFixed(5) + "," + observer.altKm.toFixed(3);
+  }
+
+  // Move every drawn satellite (and the ISS) to its interpolated position for "now".
+  // Drawing, the Dish mask, the usable count and the ISS readout all read these values.
+  function advanceSats(now) {
+    if (!motion.size()) return;
+    motion.apply(skySats, now);
+    if (skyIss && skySats.indexOf(skyIss) < 0) motion.apply([skyIss], now);
+  }
 
   function requestTick() {
-    if (!worker) return;
+    if (!worker || document.hidden) return;
+    if (inFlight && Date.now() - inFlightAt < 5000) {
+      tickPending = true; // e.g. a new location while a tick runs: redo right after it
+      return;
+    }
+    inFlight = true;
+    inFlightAt = Date.now();
     worker.postMessage({
       type: "tick",
       t: Date.now(),
+      ahead: AHEAD_MS,
       lat: observer.lat,
       lon: observer.lon,
       altKm: observer.altKm
@@ -716,7 +777,7 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
 
   function armWorker() {
     try {
-      worker = new Worker("./sky-worker.js?v=lookup2");
+      worker = new Worker("./sky-worker.js?v=lookup3");
     } catch (err) {
       satsEl.textContent = "Sky worker failed to start.";
       return;
@@ -729,18 +790,35 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
         updateHud();
         requestTick();
       } else if (msg.type === "sky") {
+        inFlight = false;
+        if (tickPending) {
+          tickPending = false;
+          setTimeout(requestTick, 0);
+        }
+        var now = Date.now();
+        var key = obsKey();
+        // A new observer position shifts every satellite: start fresh tracks there.
+        if (skyObs && key !== skyObs) motion.reset();
+        skyObs = key;
         skySats = msg.sats || [];
         skyIss = msg.iss || null;
+        var rows = skySats.slice();
+        if (skyIss && rows.indexOf(skyIss) < 0) rows.push(skyIss);
+        if (msg.t0 != null && msg.t1 > msg.t0) motion.update(rows, msg.t0, msg.t1, now);
+        else motion.reset();
+        advanceSats(now);
         nInSky = msg.nInSky || skySats.length;
         catalogN = msg.n || catalogN;
         catalogSource = msg.source || catalogSource;
         needsDraw = true;
         updateHud();
       } else if (msg.type === "error") {
+        inFlight = false;
         if (!catalogN) satsEl.textContent = "No orbital data.";
       }
     };
     worker.onerror = function () {
+      inFlight = false;
       if (!catalogN) satsEl.textContent = "No orbital data.";
     };
     worker.postMessage({
@@ -750,9 +828,32 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
   }
 
   function loop() {
-    if (needsDraw || gyroOn) draw();
+    if (!document.hidden && motion.size()) {
+      advanceSats(Date.now());
+      needsDraw = true; // satellites glide every frame
+    }
+    if (needsDraw || gyroOn) {
+      draw();
+      if (dishOn) {
+        updateHud(); // usable count follows the interpolated positions
+      }
+    }
     requestAnimationFrame(loop);
   }
+
+  // Hidden tab: stop requesting orbits; on return, start again from a fresh update.
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      clearInterval(tickTimer);
+      tickTimer = 0;
+    } else {
+      motion.reset();
+      inFlight = false;
+      requestTick();
+      if (!tickTimer) tickTimer = setInterval(requestTick, TICK_MS);
+      needsDraw = true;
+    }
+  });
 
   sizeSky();
   window.addEventListener("resize", function () {
@@ -763,6 +864,6 @@ import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from ".
   askLocation();
   armWorker();
   updateHud();
-  tickTimer = setInterval(requestTick, 1000);
+  tickTimer = setInterval(requestTick, TICK_MS);
   requestAnimationFrame(loop);
 })();

@@ -219,25 +219,13 @@ function propagateAt(satrec, d) {
   );
 }
 
-function tick(msg) {
-  if (!catalog.length) {
-    self.postMessage({ type: "sky", sats: [], nInSky: 0, iss: null, source: meta.source, epoch: meta.epoch, n: 0 });
-    return;
-  }
-  var now = msg.t ? new Date(msg.t) : new Date();
-  var lat = +msg.lat;
-  var lon = +msg.lon;
-  var alt = +msg.altKm || 0;
-  var minEl = msg.minEl == null ? MIN_EL : +msg.minEl;
-  var obs = {
-    longitude: satellite.degreesToRadians(lon),
-    latitude: satellite.degreesToRadians(lat),
-    height: alt
-  };
+// One sky snapshot at time "now" for the observer: every catalog sat above minEl,
+// sorted by elevation, capped at MAX_DRAW (ISS always kept).
+function snapshotAt(now, obs, minEl) {
   var gmst = satellite.gstime(now);
   var visible = [];
   var iss = null;
-  var i, item, pv, pos, ecf, look, el, az, range, row;
+  var i, item, pv, pos, ecf, look, el, az, row;
   for (i = 0; i < catalog.length; i++) {
     item = catalog[i];
     pv = propagateAt(item.satrec, now);
@@ -249,14 +237,13 @@ function tick(msg) {
     if (el < minEl && item.kind !== "iss") continue;
     az = look.azimuth * 180 / Math.PI;
     if (az < 0) az += 360;
-    range = look.rangeSat;
     row = {
       id: item.id,
       name: item.name,
       kind: item.kind,
       az: az,
       el: el,
-      range: range
+      range: look.rangeSat
     };
     if (item.kind === "iss") iss = row;
     if (el >= minEl) visible.push(row);
@@ -270,14 +257,60 @@ function tick(msg) {
       visible.filter(function (s) { return s.kind !== "iss"; }).slice(0, MAX_DRAW)
     );
   }
+  return { sats: visible, nInSky: nInSky, iss: iss && iss.el >= minEl ? iss : null };
+}
+
+// Look angles of one catalog entry at "now" (null if it cannot be propagated).
+function lookOf(item, now, obs, gmst) {
+  var pv = propagateAt(item.satrec, now);
+  var pos = pv && pv.position;
+  if (!pos || pos === false || !isFinite(pos.x)) return null;
+  var look = satellite.ecfToLookAngles(obs, satellite.eciToEcf(pos, gmst));
+  var az = look.azimuth * 180 / Math.PI;
+  if (az < 0) az += 360;
+  return { az: az, el: look.elevation * 180 / Math.PI, range: look.rangeSat };
+}
+
+// Each tick sends the drawn sats at t0 = msg.t and, for the same sats, where they are at
+// t1 = t0 + ahead (az1, el1, range1), so the page can interpolate between the two at
+// display frame rate.
+function tick(msg) {
+  var t0 = msg.t || Date.now();
+  if (!catalog.length) {
+    self.postMessage({ type: "sky", sats: [], nInSky: 0, iss: null, source: meta.source, epoch: meta.epoch, n: 0, t0: t0, t1: t0 });
+    return;
+  }
+  var ahead = +msg.ahead > 0 ? +msg.ahead : 1000;
+  var later = new Date(t0 + ahead);
+  var minEl = msg.minEl == null ? MIN_EL : +msg.minEl;
+  var obs = {
+    longitude: satellite.degreesToRadians(+msg.lon),
+    latitude: satellite.degreesToRadians(+msg.lat),
+    height: +msg.altKm || 0
+  };
+  var snap = snapshotAt(new Date(t0), obs, minEl);
+  var gmst1 = satellite.gstime(later);
+  var byId = Object.create(null);
+  var i;
+  for (i = 0; i < catalog.length; i++) byId[catalog[i].id] = catalog[i];
+  function addLater(row) {
+    var l = byId[row.id] ? lookOf(byId[row.id], later, obs, gmst1) : null;
+    row.az1 = l ? l.az : row.az;
+    row.el1 = l ? l.el : row.el;
+    row.range1 = l ? l.range : row.range;
+  }
+  for (i = 0; i < snap.sats.length; i++) addLater(snap.sats[i]);
+  if (snap.iss && snap.sats.indexOf(snap.iss) < 0) addLater(snap.iss);
   self.postMessage({
     type: "sky",
-    sats: visible,
-    nInSky: nInSky,
-    iss: iss && iss.el >= minEl ? iss : null,
+    sats: snap.sats,
+    nInSky: snap.nInSky,
+    iss: snap.iss,
     source: meta.source,
     epoch: meta.epoch,
-    n: meta.n
+    n: meta.n,
+    t0: t0,
+    t1: t0 + ahead
   });
 }
 
