@@ -5,8 +5,8 @@
 //   el   elevation of the view centre in degrees, extended past the zenith: 90 is straight up,
 //        values above 90 mean "past straight up" (only reachable from a gyro view; dragging
 //        stops at the zenith, because continuing past it would turn the sky upside down).
-//   roll rotation around the view axis in degrees (0 = horizon level). Only non-zero when a drag
-//        starts from a tilted gyro view; drags keep it.
+//   roll rotation around the view axis in degrees (0 = horizon level). Manual mode is always
+//        level (roll 0); roll is only non-zero while a tilted gyro view eases back to level.
 
 export var DEG = Math.PI / 180;
 var TAU = Math.PI * 2;
@@ -81,6 +81,15 @@ export function stateFromBasis(b, prev) {
   return best ? { az: best.az, el: best.el, roll: best.roll } : { az: prev.az, el: prev.el, roll: prev.roll };
 }
 
+// Roll while easing a tilted view back to level: starts at roll0 (t = 0) and reaches 0 at
+// t = durationMs, with zero speed at both ends (smoothstep), so nothing snaps.
+export function easedRoll(roll0, tMs, durationMs) {
+  if (!(durationMs > 0) || tMs >= durationMs) return 0;
+  if (tMs <= 0) return roll0;
+  var u = tMs / durationMs;
+  return roll0 * (1 - u * u * (3 - 2 * u));
+}
+
 // Drag by offset from where the drag started (absolute, so no drift).
 //   vertical:   the elevation follows the pointer 1:1 with the projection scale at the centre,
 //               clamped to [EL_MIN, 90]
@@ -93,7 +102,7 @@ export function dragByOffset(start, dx, dy, degPerPx) {
   return {
     az: wrap360(start.az - dx * degPerPx / ck),
     el: clamp(start.el + dy * degPerPx, Math.min(EL_MIN, start.el), Math.max(EL_MAX, start.el)),
-    roll: start.roll
+    roll: 0 // manual mode is level
   };
 }
 

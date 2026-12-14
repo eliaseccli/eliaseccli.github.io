@@ -56,7 +56,7 @@ export function obstructionBins() {
   return bins;
 }
 
-export function isNearHome(lat, lon, home, maxKm = 1) {
+export function isNearHome(lat, lon, home, maxKm = 3) {
   const R = 6371;
   const dLat = (lat - home.lat) * Math.PI / 180;
   const dLon = (lon - home.lon) * Math.PI / 180;

@@ -1,5 +1,5 @@
-import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } from "./dish-mask.js?v=lookup10";
-import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from "./sky-drag.js?v=lookup11";
+import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } from "./dish-mask.js?v=lookup13";
+import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, easedRoll, wrap360 } from "./sky-drag.js?v=lookup13";
 import { createMotion } from "./sky-motion.js?v=lookup12";
 
 (function () {
@@ -351,6 +351,7 @@ import { createMotion } from "./sky-motion.js?v=lookup12";
     if (camVideo) camVideo.srcObject = null;
     if (camBtn) camBtn.textContent = "Camera";
     needsDraw = true;
+    levelHorizon();
   }
 
   function applyGeo(pos) {
@@ -623,6 +624,31 @@ import { createMotion } from "./sky-motion.js?v=lookup12";
     headEl.textContent = compassBit + " · " + lookWord;
   }
 
+  // Leaving the gyro/compass (by dragging, or when the camera view closes) keeps the heading and
+  // elevation on screen but eases any device roll back to level, so manual mode is never tilted.
+  var LEVEL_MS = 320;
+  var leveling = null; // { roll0, t0 } while the roll eases to 0
+
+  function levelHorizon() {
+    if (gyroOn || !view.roll) {
+      leveling = null;
+      return;
+    }
+    leveling = { roll0: view.roll, t0: performance.now() };
+    needsDraw = true;
+  }
+
+  function advanceLeveling(now) {
+    if (!leveling) return;
+    if (gyroOn) {
+      leveling = null; // the compass took over again
+      return;
+    }
+    view.roll = easedRoll(leveling.roll0, now - leveling.t0, LEVEL_MS);
+    if (!view.roll) leveling = null;
+    needsDraw = true;
+  }
+
   // Manual navigation: offsets from the drag start, scaled to the projection, so the sky follows
   // the pointer smoothly and predictably.
   // One pointer drags; extra fingers are ignored until it lifts. A drag takes over from
@@ -644,7 +670,8 @@ import { createMotion } from "./sky-motion.js?v=lookup12";
     if (e.target.closest && e.target.closest("a, button")) return;
     if (drag) return; // second finger: ignore, keep the first one's drag
     if (gyroOn) {
-      // adopt exactly what is on screen, including any device roll, so nothing jumps
+      // adopt exactly what is on screen, including any device roll, so nothing jumps;
+      // the roll is then eased to level
       if (gyroBasis) {
         var s = stateFromBasis(gyroBasis, view);
         view.az = s.az;
@@ -652,6 +679,7 @@ import { createMotion } from "./sky-motion.js?v=lookup12";
         view.roll = s.roll;
       }
       stopGyro();
+      levelHorizon();
     }
     drag = {
       id: e.pointerId,
@@ -670,7 +698,6 @@ import { createMotion } from "./sky-motion.js?v=lookup12";
     var next = dragByOffset(drag.start, e.clientX - drag.x, e.clientY - drag.y, drag.degPerPx);
     view.az = next.az;
     view.el = next.el;
-    view.roll = next.roll;
     needsDraw = true;
     updateHud();
     e.preventDefault();
@@ -828,6 +855,7 @@ import { createMotion } from "./sky-motion.js?v=lookup12";
   }
 
   function loop() {
+    advanceLeveling(performance.now());
     if (!document.hidden && motion.size()) {
       advanceSats(Date.now());
       needsDraw = true; // satellites glide every frame

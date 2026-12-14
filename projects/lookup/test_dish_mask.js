@@ -81,7 +81,10 @@ describe("dish-mask", () => {
   it("isNearHome uses haversine", () => {
     assert.ok(isNearHome(FALLBACK.lat, FALLBACK.lon, FALLBACK));
     assert.ok(isNearHome(FALLBACK.lat + 0.0045, FALLBACK.lon + 0.0045, FALLBACK)); // ~0.5km
-    assert.equal(isNearHome(FALLBACK.lat + 0.018, FALLBACK.lon + 0.018, FALLBACK), false); // ~2km
+    assert.ok(isNearHome(FALLBACK.lat + 0.018, FALLBACK.lon + 0.018, FALLBACK)); // ~2.4 km, inside the 3 km home radius
+    assert.ok(isNearHome(47.37, 9.70, FALLBACK)); // displayed as 47.37N 9.70E, ~0.9 km from the fallback
+    assert.ok(isNearHome(FALLBACK.lat + 0.02, FALLBACK.lon, FALLBACK)); // ~2.2 km
+    assert.equal(isNearHome(FALLBACK.lat + 0.03, FALLBACK.lon, FALLBACK), false); // ~3.3 km
     assert.equal(isNearHome(47.0, 9.0, FALLBACK), false);
   });
 });
