@@ -1,4 +1,5 @@
 import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } from "./dish-mask.js?v=lookup10";
+import { viewBasis, stateFromBasis, dragByOffset, degPerPixel, wrap360 } from "./sky-drag.js?v=lookup11";
 
 (function () {
   "use strict";
@@ -63,11 +64,6 @@ import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } fr
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
   }
-  function wrap360(v) {
-    v = v % 360;
-    if (v < 0) v += 360;
-    return v;
-  }
   function vec(x, y, z) { return { x: x, y: y, z: z }; }
   function vlen(a) { return Math.hypot(a.x, a.y, a.z); }
   function vnorm(a) {
@@ -104,21 +100,6 @@ import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } fr
     if (vlen(right) < 1e-5) right = vcross(f, vec(0, 1, 0));
     right = vnorm(right);
     return { f: f, right: right, up: vnorm(vcross(right, f)) };
-  }
-
-  function viewBasis(az, el, roll) {
-    var f = azElToVec(az, el);
-    var hint = Math.abs(f.z) < 0.94 ? vec(0, 0, 1) : vec(Math.sin(az * DEG), Math.cos(az * DEG), 0);
-    var b = orthonormal(f, hint);
-    if (roll) {
-      var c = Math.cos(roll);
-      var s = Math.sin(roll);
-      var ru = vec(b.right.x * c + b.up.x * s, b.right.y * c + b.up.y * s, b.right.z * c + b.up.z * s);
-      var uu = vec(b.up.x * c - b.right.x * s, b.up.y * c - b.right.y * s, b.up.z * c - b.right.z * s);
-      b.right = ru;
-      b.up = uu;
-    }
-    return b;
   }
 
   function projectDome(az, el, basis, cx, cy, half) {
@@ -423,7 +404,7 @@ import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } fr
     var w = window.innerWidth;
     var h = window.innerHeight;
     sctx.clearRect(0, 0, w, h);
-    var basis = (gyroOn && gyroBasis) ? gyroBasis : viewBasis(view.az, view.el, view.roll);
+    var basis = currentBasis();
     var i, p, sat, r, a;
 
     sctx.strokeStyle = "rgba(255,255,255,0.16)";
@@ -601,45 +582,70 @@ import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } fr
       }
     }
 
-    var lookWord = view.el > 75 ? "looking up" : view.el < 8 ? "horizon" : Math.round(view.el) + "° elev";
+    var lookEl = Math.asin(clamp(currentBasis().f.z, -1, 1)) / DEG;
+    var lookWord = lookEl > 75 ? "looking up" : lookEl < 8 ? "horizon" : Math.round(lookEl) + "° elev";
     var compassBit = gyroOn
       ? (hasCompass ? cardinal(view.az) + " " + Math.round(view.az) + "°" : "no compass · " + cardinal(view.az) + " " + Math.round(view.az) + "°")
-      : cardinal(view.az) + " " + Math.round(view.az) + "°";
+      : cardinal(lookAz()) + " " + Math.round(lookAz()) % 360 + "°";
     headEl.textContent = compassBit + " · " + lookWord;
   }
 
+  // Manual navigation: offsets from the drag start, scaled to the projection, so the sky follows
+  // the pointer smoothly and predictably.
+  // One pointer drags; extra fingers are ignored until it lifts. A drag takes over from
+  // the gyro/compass (which stays off until "Use compass" is tapped again).
+  function currentBasis() {
+    return (gyroOn && gyroBasis) ? gyroBasis : viewBasis(view.az, view.el, view.roll);
+  }
+
+  // Heading the view centre faces (differs from view.az past the zenith).
+  function lookAz() {
+    var f = currentBasis().f;
+    if (Math.hypot(f.x, f.y) < 1e-6) return wrap360(view.el > 135 || view.el < -45 ? view.az + 180 : view.az);
+    return wrap360(Math.atan2(f.x, f.y) / DEG);
+  }
+
   function onDown(e) {
-    if (e.button != null && e.button !== 0) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     if (nav.contains(e.target)) return;
     if (e.target.closest && e.target.closest("a, button")) return;
-    var pt = e.touches ? e.touches[0] : e;
-    drag = { x: pt.clientX, y: pt.clientY, az: view.az, el: view.el, id: e.pointerId };
-    if (gyroOn) stopGyro();
-    document.body.classList.add("is-drag");
-    if (sky.setPointerCapture && e.pointerId != null) {
-      try { sky.setPointerCapture(e.pointerId); } catch (err) {}
+    if (drag) return; // second finger: ignore, keep the first one's drag
+    if (gyroOn) {
+      // adopt exactly what is on screen, including any device roll, so nothing jumps
+      if (gyroBasis) {
+        var s = stateFromBasis(gyroBasis, view);
+        view.az = s.az;
+        view.el = s.el;
+        view.roll = s.roll;
+      }
+      stopGyro();
     }
+    drag = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      start: { az: view.az, el: view.el, roll: view.roll },
+      degPerPx: degPerPixel(window.innerWidth, window.innerHeight, camOn, VFOV / DEG)
+    };
+    document.body.classList.add("is-drag");
+    try { sky.setPointerCapture(e.pointerId); } catch (err) {}
     e.preventDefault();
   }
 
   function onMove(e) {
-    if (!drag) return;
-    var pt = e.touches ? e.touches[0] : e;
-    var dx = pt.clientX - drag.x;
-    var dy = pt.clientY - drag.y;
-    view.az = wrap360(drag.az - dx * 0.18);
-    view.el = clamp(drag.el + dy * 0.14, -8, 90);
-    view.roll = 0;
+    if (!drag || e.pointerId !== drag.id) return;
+    var next = dragByOffset(drag.start, e.clientX - drag.x, e.clientY - drag.y, drag.degPerPx);
+    view.az = next.az;
+    view.el = next.el;
+    view.roll = next.roll;
     needsDraw = true;
     updateHud();
     e.preventDefault();
   }
 
-  function onUp() {
-    if (!drag) return;
-    if (sky.releasePointerCapture && drag.id != null) {
-      try { sky.releasePointerCapture(drag.id); } catch (err) {}
-    }
+  function onUp(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    try { sky.releasePointerCapture(drag.id); } catch (err) {}
     drag = null;
     document.body.classList.remove("is-drag");
   }
@@ -648,6 +654,7 @@ import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } fr
   sky.addEventListener("pointermove", onMove);
   sky.addEventListener("pointerup", onUp);
   sky.addEventListener("pointercancel", onUp);
+  sky.addEventListener("lostpointercapture", onUp);
 
   if (locBtn) {
     locBtn.addEventListener("click", function (e) {
