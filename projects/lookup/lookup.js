@@ -1,4 +1,7 @@
+import { isUsable, obstructionBins, isNearHome, MIN_ELEVATION, maskTop, BIN } from "./dish-mask.js?v=lookup10";
+
 (function () {
+  "use strict";
   var KEY = "projects.ok";
   try {
     if (!(window.ProjectsUnlock ? window.ProjectsUnlock.get() : sessionStorage.getItem(KEY))) {
@@ -27,9 +30,16 @@
   var compassBtn = document.querySelector("[data-compass]");
   var camBtn = document.querySelector("[data-cam-btn]");
   var camVideo = document.querySelector("[data-cam]");
+  var dishBtn = document.querySelector("[data-dish-btn]");
+  var dishMetaEl = document.querySelector("[data-dish]");
   var camOn = false;
   var camStream = null;
   var VFOV = 58 * DEG;
+
+  var dishOn = false;
+  try {
+    dishOn = localStorage.getItem("lookup.dish") === "1";
+  } catch (e) {}
 
   var observer = {
     lat: FALLBACK.lat,
@@ -38,6 +48,7 @@
     fallback: true,
     asked: false
   };
+  var atHome = true; // starts at FALLBACK
   var view = { az: 180, el: 90, roll: 0 };
   var gyroOn = false;
   var hasCompass = false;
@@ -144,6 +155,49 @@
   function cardinal(az) {
     var dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     return dirs[Math.round(az / 45) % 8];
+  }
+
+  function satUsable(sat) {
+    return atHome ? isUsable(sat.az, sat.el) : sat.el >= MIN_ELEVATION;
+  }
+
+  function drawSats(basis, w, h, grey) {
+    var i, p, sat, r, a;
+    for (i = 0; i < skySats.length; i++) {
+      sat = skySats[i];
+      if (sat.kind === "iss") continue;
+      if (dishOn && !satUsable(sat) !== grey) continue;
+      p = project(sat.az, sat.el, basis, w, h);
+      if (!p) continue;
+      r = clamp(1800 / Math.max(sat.range, 280), 1.15, 2.7);
+      a = clamp(0.42 + (sat.el / 90) * 0.45, 0.38, 0.92);
+      sctx.beginPath();
+      if (grey) {
+        sctx.fillStyle = "rgba(135,135,135,0.38)";
+      } else {
+        sctx.fillStyle = "rgba(196, 72, 64," + a.toFixed(3) + ")";
+      }
+      sctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      sctx.fill();
+    }
+  }
+
+  function ringPath(el, basis, w, h) {
+    sctx.beginPath();
+    var first = true;
+    for (var i = 0; i <= 72; i++) {
+      var p = project(i * 5, el, basis, w, h);
+      if (!p) {
+        first = true;
+        continue;
+      }
+      if (first) {
+        sctx.moveTo(p.x, p.y);
+        first = false;
+      } else {
+        sctx.lineTo(p.x, p.y);
+      }
+    }
   }
 
   function fmtCoord(lat, lon) {
@@ -325,6 +379,7 @@
     observer.fallback = false;
     observer.asked = true;
     if (locBtn) locBtn.hidden = true;
+    atHome = isNearHome(observer.lat, observer.lon, FALLBACK);
     updateHud();
     requestTick();
   }
@@ -336,6 +391,7 @@
     observer.fallback = true;
     observer.asked = true;
     if (locBtn) locBtn.hidden = false;
+    atHome = true;
     updateHud();
     requestTick();
   }
@@ -400,18 +456,9 @@
       sctx.fillText(labels[i][0], p.x, p.y);
     }
 
-    for (i = 0; i < skySats.length; i++) {
-      sat = skySats[i];
-      if (sat.kind === "iss") continue;
-      p = project(sat.az, sat.el, basis, w, h);
-      if (!p) continue;
-      r = clamp(1800 / Math.max(sat.range, 280), 1.15, 2.7);
-      a = clamp(0.42 + (sat.el / 90) * 0.45, 0.38, 0.92);
-      sctx.beginPath();
-      sctx.fillStyle = "rgba(196, 72, 64," + a.toFixed(3) + ")";
-      sctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      sctx.fill();
-    }
+    if (dishOn) drawDishGuides(basis, w, h);
+    if (dishOn) drawSats(basis, w, h, true);
+    drawSats(basis, w, h, false);
 
     if (skyIss && skyIss.el >= -2.5) {
       p = project(skyIss.az, skyIss.el, basis, w, h);
@@ -427,6 +474,89 @@
       }
     }
     needsDraw = false;
+  }
+
+  function drawDishGuides(basis, w, h) {
+    sctx.lineWidth = 1;
+
+    // 25 deg elevation ring (faint dashed)
+    sctx.strokeStyle = "rgba(255,255,255,0.10)";
+    sctx.setLineDash([2, 6]);
+    ringPath(MIN_ELEVATION, basis, w, h);
+    sctx.stroke();
+    sctx.setLineDash([]);
+
+    if (!atHome) return;
+
+    var bins = obstructionBins();
+    sctx.fillStyle = "rgba(255,255,255,0.05)";
+    sctx.strokeStyle = "rgba(255,255,255,0.14)";
+    sctx.lineWidth = 1;
+
+    // filled closed subpaths for obstruction zones (one path, no seams)
+    sctx.beginPath();
+    for (var b = 0; b < bins.length; b++) {
+      var bin = bins[b];
+      var top = bin.top;
+      if (top <= MIN_ELEVATION) continue;
+      var pbl = project(bin.az0, MIN_ELEVATION, basis, w, h);
+      var pbr = project(bin.az1, MIN_ELEVATION, basis, w, h);
+      if (!pbl || !pbr) continue;
+      sctx.moveTo(pbl.x, pbl.y);
+      sctx.lineTo(pbr.x, pbr.y);
+      for (var k = 4; k >= 0; k--) {
+        var azs = bin.az0 + (bin.az1 - bin.az0) * (k / 4);
+        var pt = project(azs, top, basis, w, h);
+        if (pt) sctx.lineTo(pt.x, pt.y);
+      }
+      sctx.closePath();
+    }
+    sctx.fill();
+
+    // separate stroked path: only top edges (polyline, break on null) + vertical sides where height steps
+    sctx.beginPath();
+    for (var b = 0; b < bins.length; b++) {
+      var bin = bins[b];
+      var top = bin.top;
+      if (top <= MIN_ELEVATION) continue;
+      var tLeft = Math.max(MIN_ELEVATION, maskTop(bin.az0 - BIN));
+      var tRight = Math.max(MIN_ELEVATION, maskTop(bin.az1));
+
+      // top edge (subdiv for curvature)
+      var firstTop = true;
+      for (var k = 0; k <= 4; k++) {
+        var azs = bin.az0 + (bin.az1 - bin.az0) * (k / 4);
+        var pt = project(azs, top, basis, w, h);
+        if (!pt) { firstTop = true; continue; }
+        if (firstTop) {
+          sctx.moveTo(pt.x, pt.y);
+          firstTop = false;
+        } else {
+          sctx.lineTo(pt.x, pt.y);
+        }
+      }
+
+      // left side if step up from left neighbour
+      if (top > tLeft) {
+        var p1 = project(bin.az0, tLeft, basis, w, h);
+        var p2 = project(bin.az0, top, basis, w, h);
+        if (p1 && p2) {
+          sctx.moveTo(p1.x, p1.y);
+          sctx.lineTo(p2.x, p2.y);
+        }
+      }
+
+      // right side if step up from right neighbour
+      if (top > tRight) {
+        var p3 = project(bin.az1, tRight, basis, w, h);
+        var p4 = project(bin.az1, top, basis, w, h);
+        if (p3 && p4) {
+          sctx.moveTo(p3.x, p3.y);
+          sctx.lineTo(p4.x, p4.y);
+        }
+      }
+    }
+    sctx.stroke();
   }
 
   function updateHud() {
@@ -447,6 +577,28 @@
       placeEl.textContent = "Hohenems fallback · " + fmtCoord(observer.lat, observer.lon);
     } else {
       placeEl.textContent = fmtCoord(observer.lat, observer.lon);
+    }
+
+    if (dishMetaEl) {
+      var metaText = "";
+      if (dishOn && skySats.length > 0) {
+        var usableCount = 0;
+        var nonIssCount = 0;
+        for (var i = 0; i < skySats.length; i++) {
+          var sat = skySats[i];
+          if (sat.kind === "iss") continue;
+          nonIssCount++;
+          if (satUsable(sat)) usableCount++;
+        }
+        metaText = usableCount + " usable / " + nonIssCount;
+        if (!atHome) metaText += " · Mask is for home";
+      }
+      if (metaText) {
+        dishMetaEl.textContent = metaText;
+        dishMetaEl.hidden = false;
+      } else {
+        dishMetaEl.hidden = true;
+      }
     }
 
     var lookWord = view.el > 75 ? "looking up" : view.el < 8 ? "horizon" : Math.round(view.el) + "° elev";
@@ -515,6 +667,29 @@
     camBtn.addEventListener("click", function (e) {
       e.stopPropagation();
       startCamera();
+    });
+  }
+
+  function setDish(on) {
+    dishOn = on;
+    try {
+      if (dishOn) localStorage.setItem("lookup.dish", "1");
+      else localStorage.removeItem("lookup.dish");
+    } catch (err) {}
+    if (dishBtn) {
+      dishBtn.setAttribute("aria-pressed", dishOn ? "true" : "false");
+      if (dishOn) dishBtn.classList.add("is-on");
+      else dishBtn.classList.remove("is-on");
+    }
+    needsDraw = true;
+    updateHud();
+  }
+
+  if (dishBtn) {
+    setDish(dishOn); // init state, no extra storage write
+    dishBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      setDish(!dishOn);
     });
   }
 
