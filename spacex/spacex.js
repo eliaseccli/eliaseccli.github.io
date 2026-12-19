@@ -1,9 +1,9 @@
 import * as THREE from "/vendor/three.module.min.js";
 import { addEarth, sunDir, ll2v } from "./globe-core.js?v=g4";
-import { LIVE_BEFORE, LIVE_AFTER, lkey, classifyLaunches, chooseSide } from "./pick-launch.js?v=sx15";
+import { LIVE_BEFORE, LIVE_AFTER, lkey, classifyLaunches, chooseSide, upcomingList } from "./pick-launch.js?v=sx16";
 import { R_E, MU, D2R } from "./earth.js?v=e1";
 import { timelineFromLL2 } from "./ascent.js?v=as1";
-import { DAY, clamp, lerp, smooth, wrapLon, parseMission, nominalOrbit, buildTrajectory, handover } from "./mission.js?v=ms1";
+import { DAY, clamp, lerp, smooth, wrapLon, parseMission, nominalOrbit, buildTrajectory, handover } from "./mission.js?v=ms2";
 import { normalizeTLE, parse3LE, preFromTLE, ommToTLE, pickTrackedObject } from "./tle.js?v=tl1";
 import { trackPoints, trackNeedsRebuild } from "./track.js?v=tk2";
 
@@ -961,6 +961,7 @@ const el = {
   sign: $("[data-sign]"), clock: $("[data-clock]"), zone: $("[data-zone]"),
   mission: $("[data-mission]"), phase: $("[data-phase]"),
   kind: $("[data-kind]"), net: $("[data-net]"), pad: $("[data-pad]"), src: $("[data-src]"), other: $("[data-other]"), flying: $("[data-flying]"),
+  picker: $("[data-launches-picker]"),
   range: $("[data-range]"), ticks: $("[data-ticks]"), play: $("[data-play]"), playIcon: $("[data-play-icon]"), rate: $("[data-rate]"),
   now: $("[data-now]"), mode: $("[data-mode]"), marker: $("[data-marker]"), ring: $("[data-ring]"), ship: $("[data-ship]"), vehicle: $("[data-vehicle]"), toast: $("[data-toast]")
 };
@@ -988,6 +989,7 @@ function fmtDur(s) {
   return `${pad2(h + d * 24)}:${pad2(m)}:${pad2(x)}`;
 }
 const fmtTime = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const fmtChip = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "short" });
 const fmtDate = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" });
 const fmtDateTime = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 function zoneAbbr(d) {
@@ -1292,9 +1294,11 @@ async function pickLaunch(waitMs) {
   const tNext = next ? (now - new Date(next.net).getTime()) / 1000 : 0;
   const nextLive = !!next && tNext > -LIVE_BEFORE && tNext < LIVE_AFTER;
   const other = side.which === "next" ? latest : next;
+  const u = upcomingList(S.data, now, S.pin);
   return {
     chosen: side.chosen, ct: side.which === "next" ? nextCt : latestCt, timeline, which: side.which,
-    next, latest, pending, flying, other, om: other ? parseMission(other) : null, nextLive
+    next, latest, pending, flying, other, om: other ? parseMission(other) : null, nextLive,
+    upcoming: u.list, upcomingSelected: u.selected
   };
 }
 
@@ -1308,12 +1312,13 @@ function showPick(p, tParam, keepTime) {
   const m = parseMission(p.chosen);
   S.mission = m; S.pick = p;
   const inFlight = p.which === "next" && (p.flying || []).includes(p.chosen);
-  el.kind.textContent = inFlight ? "In flight" : p.which === "next" ? "Next launch" + (m.status ? " · " + m.status : "") : "Last flight";
+  el.kind.textContent = inFlight ? "In flight" : p.which === "next" ? "Upcoming launches" + (m.status ? " · " + m.status : "") : "Last flight";
   el.mission.textContent = m.title;
   el.net.textContent = fmtNet(m);
   const padShort = String(m.padName || "").replace(/^Space Launch Complex\s*/i, "SLC-").replace(/^Launch Complex\s*/i, "LC-");
   el.vehicle.setAttribute("href", "#veh-" + (m.vehicle === "falcon-9" && m.dragon ? "falcon-9-dragon" : m.vehicle === "other" ? "generic" : m.vehicle));
   el.pad.textContent = (m.site && /starbase/i.test(m.site) ? "Starbase" : (m.site || "")) + (padShort ? " · " + padShort : "");
+  updateLaunchesPicker(p.upcoming, p.which === "next" ? p.upcomingSelected : null);
   updateOther();
   const traj = buildTrajectory(m, p.ct, p.timeline);
   ({ source: traj.source, detail: traj.sourceDetail } = sourceOf(m, p.ct, traj));
@@ -1336,6 +1341,32 @@ function showPick(p, tParam, keepTime) {
 
 // the small line under the mission: the other side, with a live countdown to the next launch
 // two or more launches in flight at once: a chip per launch to switch between them
+function updateLaunchesPicker(list, selected) {
+  const container = el.picker;
+  const curKey = selected ? lkey(selected) : "";
+  const sig = (list || []).map(lkey).join("|") + "#" + curKey;
+  if (container.dataset.sig === sig) return;
+  container.dataset.sig = sig;
+  container.textContent = "";
+  for (const l of (list || [])) {
+    const m = parseMission(l);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "info-chip" + (lkey(l) === curKey ? " is-on" : "");
+    b.textContent = m.short + " · " + fmtChip.format(m.net);
+    b.title = m.title;
+    b.setAttribute("aria-pressed", lkey(l) === curKey ? "true" : "false");
+    b.addEventListener("click", () => {
+      S.pin = lkey(l);
+      S.which = "next";
+      applyMission(null, Infinity);
+    });
+    container.appendChild(b);
+  }
+  const on = container.querySelector(".is-on");
+  if (on) container.scrollLeft = Math.max(0, on.offsetLeft - container.offsetLeft - 8);
+}
+
 function updateFlying() {
   const p = S.pick, fl = (p && p.flying) || [];
   if (fl.length < 2) { el.flying.hidden = true; el.flying.textContent = ""; return; }
@@ -1382,7 +1413,7 @@ async function recheck(refresh) {
   if (!p.chosen) return;
   const cur = S.pick;
   if (cur && lkey(cur.chosen) === lkey(p.chosen) && dataSig(cur.ct, cur.timeline) === dataSig(p.ct, p.timeline)) {
-    S.pick = { ...p }; updateOther();
+    S.pick = { ...p }; updateOther(); updateLaunchesPicker(p.upcoming, p.which === "next" ? p.upcomingSelected : null);
     return;
   }
   if (cur && lkey(cur.chosen) === lkey(p.chosen)) showPick(p, null, true); // same launch, data arrived: keep the clock

@@ -3,7 +3,7 @@
    three.js, so node tests can run it (SGP4 via globalThis.satellite, satellite.js). */
 import { R_E, MU, OMEGA_E, D2R } from "./earth.js?v=e1";
 import { vehicleOf, pickTemplate, eventTimes, makeAscent, groundFromInertial, inertialFromGround } from "./ascent.js?v=as1";
-import { LIVE_AFTER } from "./pick-launch.js?v=sx15";
+import { LIVE_AFTER } from "./pick-launch.js?v=sx16";
 
 export const DAY = 86400;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

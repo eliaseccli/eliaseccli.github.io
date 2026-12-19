@@ -143,6 +143,15 @@ html, body { touch-action: none; -webkit-text-size-adjust: 100%; text-size-adjus
 .info-chip:hover { color: #fff; border-color: rgba(255,255,255,0.35); }
 .info-chip.is-on { color: #000; background: #fff; border-color: #fff; }
 .info-chip:focus-visible { outline: 1px solid #fff; outline-offset: 2px; }
+.launches-picker {
+  pointer-events: auto; touch-action: pan-x;
+  display: flex; gap: 0.3rem; justify-content: flex-start;
+  max-width: min(26rem, calc(100vw - 2rem)); margin: 0.35rem 0 0.4rem auto;
+  overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+}
+.launches-picker:empty { display: none; }
+.launches-picker::-webkit-scrollbar { display: none; }
+.launches-picker .info-chip { flex: 0 0 auto; white-space: nowrap; }
 .info-other:hover { color: #fff; border-color: rgba(255,255,255,0.35); }
 
 .follow {

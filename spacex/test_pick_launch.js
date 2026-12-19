@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { LIVE_AFTER, classifyLaunches, chooseSide, lkey } from "./pick-launch.js";
+import { LIVE_AFTER, classifyLaunches, chooseSide, lkey, upcomingList } from "./pick-launch.js";
 
 const T0 = Date.parse("2026-11-21T16:00:00Z");
 const hour = 3600 * 1000;
@@ -96,5 +96,43 @@ describe("classifyLaunches", () => {
     const side = chooseSide("latest", c.next, c.latest);
     assert.equal(side.which, "latest");
     assert.equal(side.chosen.name, ussf.name);
+  });
+});
+
+describe("upcomingList", () => {
+  it("returns in-flight first (newest), then future sorted by net; defaults to first; honours pin", () => {
+    const a = L("InFlight A", T0 - 5 * 60 * 1000, "In Flight");
+    const b = L("InFlight B", T0 - 20 * 60 * 1000, "In Flight");
+    const c = L("Future C", T0 + 2 * hour, "Go");
+    const d = L("Future D", T0 + 10 * hour, "Go");
+    const data = { upcoming: [a, c, d], previous: [b] };
+    const u = upcomingList(data, T0);
+    assert.deepEqual(u.list.map(l => l.name), [a.name, b.name, c.name, d.name]);
+    assert.equal(u.selected.name, a.name);
+
+    const pinnedB = upcomingList(data, T0, lkey(b));
+    assert.equal(pinnedB.selected.name, b.name);
+
+    const pinnedD = upcomingList(data, T0, lkey(d));
+    assert.equal(pinnedD.selected.name, d.name);
+  });
+
+  it("works with no in-flight (pure upcoming); no launches returns empty", () => {
+    const c = L("Future C", T0 + 2 * hour);
+    const data = { upcoming: [c] };
+    const u = upcomingList(data, T0);
+    assert.deepEqual(u.list.map(l => l.name), [c.name]);
+    assert.equal(u.selected.name, c.name);
+
+    assert.deepEqual(upcomingList({ upcoming: [] }, T0).list, []);
+  });
+
+  it("respects pin only among upcoming/in-flight (last-flight pin falls back to default)", () => {
+    const fly = L("InFlight", T0 - 10 * 60 * 1000, "In Flight");
+    const up = L("Upcoming", T0 + 5 * hour);
+    const last = L("Last", T0 - 2 * hour, "Success");
+    const data = { upcoming: [fly, up], previous: [last] };
+    const u = upcomingList(data, T0, lkey(fly));
+    assert.equal(u.selected.name, fly.name);
   });
 });

@@ -29,10 +29,17 @@ export function classifyLaunches(data, now, pin) {
   const prev = all
     .filter((l) => !failed(l) && tOf(l) <= now && !flyKeys.has(lkey(l)))
     .sort((a, b) => tOf(b) - tOf(a));
-  const next = (pin && flying.find((l) => lkey(l) === pin)) || flying[0] || up[0] || null;
+  // a pin picks any launch in flight or upcoming (the "Upcoming launches" chips)
+  const next = (pin && [...flying, ...up].find((l) => lkey(l) === pin)) || flying[0] || up[0] || null;
   // most recent flown launch, whether or not CelesTrak has catalogued it
   const latest = prev[0] || null;
   return { all, flying, up, prev, next, latest };
+}
+
+// the chips under "Upcoming launches": launches in flight (newest first), then upcoming by date
+export function upcomingList(data, now, pin) {
+  const c = classifyLaunches(data, now, pin);
+  return { list: [...c.flying, ...c.up], selected: c.next };
 }
 
 export function chooseSide(which, next, latest) {
