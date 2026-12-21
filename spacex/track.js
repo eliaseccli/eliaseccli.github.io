@@ -44,8 +44,10 @@ export function trackSpan(traj, tNow) {
 }
 
 export function futureFadeAlpha(u) {
+  if (u > 1) return 0;
   u = Math.min(1, Math.max(0, u));
   return FUTURE_A0 * (1 - (1 - LEAD_END_FRAC) * u);
+  // return 0 for u > 1 (clamp keeps values below 0 at 0)
 }
 
 function arrayPts(traj, budget) {

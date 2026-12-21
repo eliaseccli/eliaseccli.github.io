@@ -5,7 +5,7 @@ import { R_E, MU, D2R } from "./earth.js?v=e1";
 import { timelineFromLL2 } from "./ascent.js?v=as1";
 import { DAY, clamp, lerp, smooth, wrapLon, parseMission, nominalOrbit, buildTrajectory, handover } from "./mission.js?v=ms2";
 import { normalizeTLE, parse3LE, preFromTLE, ommToTLE, pickTrackedObject } from "./tle.js?v=tl1";
-import { trackPoints, trackNeedsRebuild } from "./track.js?v=tk2";
+import { trackPoints, trackNeedsRebuild } from "./track.js?v=tk3";
 
 /* ============================================================
    SpaceX · flight globe
@@ -537,7 +537,7 @@ const trackMat = new THREE.ShaderMaterial({
       float d = now - vT; float a;
       if (d >= 0.0) a = started * 0.95 * (1.0 - smoothstep(trail * 0.55, trail, d));
       else if (leadHold > 0.0) a = leadA0 * (1.0 - smoothstep(lead * leadHold, lead, -d));
-      else a = mix(leadA0, leadA1, clamp(-d / max(lead, 1e-4), 0.0, 1.0));
+      else a = (-d > lead) ? 0.0 : mix(leadA0, leadA1, clamp(-d / max(lead, 1e-4), 0.0, 1.0));
       if (a < 0.003) discard;
       gl_FragColor = vec4(1.0, 1.0, 1.0, a);
     }`

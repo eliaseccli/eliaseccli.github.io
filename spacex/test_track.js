@@ -67,6 +67,11 @@ describe("future fade", () => {
     assert.ok(Math.abs(mid - 0.5 * (FUTURE_A0 + end)) < 1e-12);
     assert.ok(Math.abs(end - FUTURE_A0 * 0.37) < 1e-12);
   });
+  it("futureFadeAlpha(1) == FUTURE_A0*LEAD_END_FRAC, futureFadeAlpha(1.01)==0, futureFadeAlpha(5)==0", () => {
+    assert.equal(futureFadeAlpha(1), FUTURE_A0 * LEAD_END_FRAC);
+    assert.equal(futureFadeAlpha(1.01), 0);
+    assert.equal(futureFadeAlpha(5), 0);
+  });
 });
 
 describe("track geometry covers T .. T+1.75 period", () => {
